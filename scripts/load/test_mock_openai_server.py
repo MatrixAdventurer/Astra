@@ -135,6 +135,21 @@ class MockOpenAiServerTests(unittest.TestCase):
         finally:
             server.close()
 
+    def test_custom_provider_errors_preserve_status_for_json_and_stream_requests(self) -> None:
+        for status in (499, 529):
+            server = RunningServer(self.config(status=status, error_code="provider_error"))
+            try:
+                for path, stream in (("/chat/completions", False), ("/v1/chat/completions", True)):
+                    with self.subTest(status=status, path=path, stream=stream):
+                        actual, body = server.request("POST", path, {"stream": stream})
+                        self.assertEqual(actual, status, body)
+                        error = json.loads(body)["error"]
+                        self.assertEqual(error["status"], status)
+                        self.assertEqual(error["code"], "provider_error")
+                        self.assertEqual(error["message"], "mock error")
+            finally:
+                server.close()
+
     def test_model_yaml_points_astra_model_loader_at_mock_base_url(self) -> None:
         text = mock.model_yaml(self.config(), "http://127.0.0.1:18080")
         self.assertIn("- name: capacity-mock", text)
