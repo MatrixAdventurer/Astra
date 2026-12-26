@@ -2,7 +2,7 @@
 
 import { Edit3, FilePlus2, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -11,8 +11,7 @@ import { InstructionsModal } from '@/components/app/instructions-modal';
 import { KnowledgeCard } from '@/components/app/knowledge-card';
 import { KnowledgeItem } from '@/components/app/knowledge-item';
 import { ChatRow } from '@/components/app/chat-row';
-import { getEdgeStatus } from '@/lib/api/chats';
-import { useCreateChat } from '@/hooks/use-create-chat';
+import { createChat, getEdgeStatus } from '@/lib/api/chats';
 import { getProject, updateProject, uploadProjectFile } from '@/lib/api/projects';
 import type {
   EdgeStatusResponse,
@@ -34,9 +33,9 @@ export function ProjectDetail({ initial }: { initial: ProjectDetailType }) {
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [detail, setDetail] = useState(initial);
   const [instructionsAtOpen, setInstructionsAtOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [workspaceSelection, setWorkspaceSelection] =
     useState<WorkspaceSelection | null>(null);
-  const { busy, submitChat } = useCreateChat(detail.project.id, workspaceSelection);
   const [edgeWorkspaces, setEdgeWorkspaces] =
     useState<EdgeStatusResponse['edges']>([]);
   const [edgeWorkspacesLoading, setEdgeWorkspacesLoading] = useState(false);
@@ -44,6 +43,12 @@ export function ProjectDetail({ initial }: { initial: ProjectDetailType }) {
     null,
   );
   const [fileStatus, setFileStatus] = useState<'idle' | 'pending' | FileError>('idle');
+
+  // Leaving the page ends this visit even if React later restores its state.
+  const chatVisit = useRef(0);
+  useLayoutEffect(() => () => {
+    chatVisit.current++;
+  }, [detail.project.id]);
 
   const refreshEdgeWorkspaces = useCallback(async () => {
     setEdgeWorkspacesLoading(true);
@@ -134,7 +139,28 @@ export function ProjectDetail({ initial }: { initial: ProjectDetailType }) {
           edgeWorkspacesError={edgeWorkspacesError}
           onWorkspaceSelectionChange={setWorkspaceSelection}
           onRefreshEdgeWorkspaces={refreshEdgeWorkspaces}
-          onSubmit={submitChat}
+          onSubmit={async ({ text, options }) => {
+            const visit = chatVisit.current;
+            setBusy(true);
+            try {
+              const result = await createChat({
+                message: text,
+                model: options.model,
+                options: {
+                  webSearch: options.webSearch,
+                  thinking: options.thinking,
+                  activeSkills: options.activeSkills,
+                  activeTools: options.activeTools,
+                },
+                projectId: detail.project.id,
+                workspaceSelection,
+              });
+              if (visit !== chatVisit.current) return;
+              router.push(`/projects/${detail.project.id}/chats/${result.chatId}`);
+            } finally {
+              setBusy(false);
+            }
+          }}
         />
 
         <div className="mt-8">

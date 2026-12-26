@@ -1,12 +1,11 @@
-import { StrictMode } from 'react';
+import { Activity, StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { HomeScreen } from '@/components/app/home-screen';
 import { ProjectDetail } from '@/components/app/project-detail';
 import { createChat } from '@/lib/api/chats';
 import { getProject } from '@/lib/api/projects';
 import type { CreateChatResponse, ProjectDetail as ProjectData } from '@/lib/api/types';
 
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/lib/api/chats', () => ({
   createChat: vi.fn(),
@@ -36,41 +35,48 @@ beforeEach(() => {
   vi.mocked(getProject).mockResolvedValue(initial);
 });
 
-it.each([
-  ['home', 'replace', '/chats/c1'],
-  ['project', 'push', '/projects/p1/chats/c1'],
-  ['home login', 'push', '/login?next=/'],
-] as const)('only redirects from the submitting page after %s chat creation', async (page, method, route) => {
-  async function submit() {
-    const pending = Promise.withResolvers<CreateChatResponse>();
-    vi.mocked(createChat).mockReturnValueOnce(pending.promise);
-    const view = render(
-      <StrictMode>{page === 'project' ? <ProjectDetail initial={initial} /> : <HomeScreen />}</StrictMode>,
-    );
-    await screen.findByText('Test model');
-    const editor = screen.getByRole('textbox');
-    editor.textContent = 'Open a new chat';
-    fireEvent.input(editor);
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    return {
-      unmount: view.unmount,
-      finish: () => act(async () => {
-        if (page === 'home login') pending.reject(new Error('AUTH_REQUIRED'));
-        else pending.resolve({ chatId: 'c1', messageId: 'm1' });
-      }),
-    };
-  }
+function project(mode: 'hidden' | 'visible' = 'visible') {
+  return (
+    <StrictMode>
+      <Activity mode={mode}><ProjectDetail initial={initial} /></Activity>
+    </StrictMode>
+  );
+}
 
-  const previous = await submit();
+async function submit() {
+  const request = Promise.withResolvers<CreateChatResponse>();
+  vi.mocked(createChat).mockReturnValueOnce(request.promise);
+  const view = render(project());
+  await screen.findByText('Test model');
+  const editor = screen.getByRole('textbox');
+  editor.textContent = 'Start here';
+  fireEvent.input(editor);
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   expect(createChat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    message: 'Open a new chat', projectId: page === 'project' ? 'p1' : null,
+    message: 'Start here', projectId: 'p1',
   }));
-  previous.unmount();
-  const current = await submit();
-  expect(createChat).toHaveBeenCalledTimes(2);
-  await previous.finish();
-  expect(router.replace).not.toHaveBeenCalled();
+  return { view, editor, request };
+}
+
+it.each(['current', 'unmounted', 'revisited'])('only opens the new project chat on the submitting visit (%s)', async visit => {
+  const { view, request } = await submit();
+  if (visit === 'unmounted') view.unmount();
+  if (visit === 'revisited') {
+    view.rerender(project('hidden'));
+    view.rerender(project('visible'));
+  }
+  await act(async () => request.resolve({ chatId: 'c1', messageId: 'm1' }));
+  if (visit === 'current') {
+    expect(router.push).toHaveBeenCalledExactlyOnceWith('/projects/p1/chats/c1');
+  } else {
+    expect(router.push).not.toHaveBeenCalled();
+  }
+});
+
+it('restores the project chat draft after a failed request', async () => {
+  const { request, editor } = await submit();
+  await act(async () => request.reject(new Error('Offline')));
   expect(router.push).not.toHaveBeenCalled();
-  await current.finish();
-  expect(router[method]).toHaveBeenCalledExactlyOnceWith(route);
+  expect(editor).toHaveTextContent('Start here');
+  expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
 });

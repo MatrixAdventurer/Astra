@@ -9,10 +9,11 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Composer, type ComposerHandle } from '@/components/app/composer';
-import { getEdgeStatus } from '@/lib/api/chats';
-import { useCreateChat } from '@/hooks/use-create-chat';
+import { createChat, getEdgeStatus } from '@/lib/api/chats';
+import { isAuthRequiredError } from '@/lib/api/errors';
 import type { EdgeStatusResponse, WorkspaceSelection } from '@/lib/api/types';
 import { cn } from '@/lib/utils/cn';
 
@@ -55,10 +56,11 @@ const journeys: Journey[] = [
 ];
 
 export function HomeScreen() {
+  const router = useRouter();
   const composerRef = useRef<ComposerHandle>(null);
+  const [busy, setBusy] = useState(false);
   const [workspaceSelection, setWorkspaceSelection] =
     useState<WorkspaceSelection | null>(null);
-  const { busy, submitChat } = useCreateChat(null, workspaceSelection);
   const [edgeWorkspaces, setEdgeWorkspaces] =
     useState<EdgeStatusResponse['edges']>([]);
   const [edgeWorkspacesLoading, setEdgeWorkspacesLoading] = useState(false);
@@ -129,7 +131,32 @@ export function HomeScreen() {
               edgeWorkspacesError={edgeWorkspacesError}
               onWorkspaceSelectionChange={setWorkspaceSelection}
               onRefreshEdgeWorkspaces={refreshEdgeWorkspaces}
-              onSubmit={submitChat}
+              onSubmit={async ({ text, options }) => {
+                setBusy(true);
+                try {
+                  const result = await createChat({
+                    message: text,
+                    model: options.model,
+                    options: {
+                      webSearch: options.webSearch,
+                      thinking: options.thinking,
+                      activeSkills: options.activeSkills,
+                      activeTools: options.activeTools,
+                    },
+                    projectId: null,
+                    workspaceSelection,
+                  });
+                  router.replace(`/chats/${result.chatId}`);
+                } catch (error) {
+                  if (isAuthRequiredError(error)) {
+                    router.push('/login?next=/');
+                    return;
+                  }
+                  throw error;
+                } finally {
+                  setBusy(false);
+                }
+              }}
             />
           </section>
 
