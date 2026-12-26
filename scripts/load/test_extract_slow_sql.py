@@ -147,6 +147,28 @@ class ExtractSlowSqlTests(unittest.TestCase):
         self.assertEqual(summary["slow_sql_count"], 1)
         self.assertEqual(summary["pool_wait_by_kind"], {"acquire_slow": 1, "pool_timeout": 1})
 
+    def test_cli_keeps_multiline_sql_in_one_tsv_row(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "api.log"
+            out = Path(tmp) / "out"
+            row = {"timestamp": "2026-07-03T05:54:00Z", "fields": {
+                "message": extractor.SLOW_SQL_MESSAGE,
+                "elapsed_secs": 2,
+                "summary": "SELECT id FROM items",
+                "db.statement": "SELECT id\r\nFROM items\rWHERE\tactive = 1",
+            }}
+            log.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--log", str(log), "--output-dir", str(out)],
+                check=True, capture_output=True, text=True,
+            )
+            lines = (out / "slow-sql.tsv").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            columns = lines[0].split("\t")
+            self.assertEqual(len(columns), 8)
+            self.assertEqual(columns[-1], "SELECT id FROM items WHERE active = 1")
+            self.assertEqual(json.loads(result.stdout)["top_slow_sql"][0]["statement"], columns[-1])
+
     def test_cli_writes_finite_durations_to_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "api.log"

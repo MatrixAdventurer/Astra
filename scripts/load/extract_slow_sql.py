@@ -127,7 +127,7 @@ def parse_timestamp(value: str | None) -> Timestamp | None:
 
 
 def normalize_sql(statement: str) -> str:
-    return re.sub(r"[\n\t ]+", " ", statement).strip()
+    return re.sub(r"[\r\n\t ]+", " ", statement).strip()
 
 
 def span_value(record: dict[str, Any], key: str) -> str:
