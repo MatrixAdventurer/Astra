@@ -102,13 +102,18 @@ export function useChatPreferences(ownerId: string, detail: ChatDetail, setDetai
     });
   }, [addToast, captureVisit, chatId, scope, sessionId, setDetail]);
 
+  const edgeRefreshGeneration = useRef(0);
+
   const refreshEdgeWorkspaces = useCallback(async () => {
+    const generation = ++edgeRefreshGeneration.current;
     setEdgeWorkspacesLoading(true);
     setEdgeWorkspacesError(null);
     try {
       const status = await getEdgeStatus();
+      if (generation !== edgeRefreshGeneration.current) return;
       setEdgeWorkspaces(status.edges);
     } catch (error) {
+      if (generation !== edgeRefreshGeneration.current) return;
       if (isNotFoundError(error)) {
         setEdgeWorkspaces([]);
         return;
@@ -119,13 +124,19 @@ export function useChatPreferences(ownerId: string, detail: ChatDetail, setDetai
           : "Failed to load environments.",
       );
     } finally {
-      setEdgeWorkspacesLoading(false);
+      if (generation === edgeRefreshGeneration.current) {
+        setEdgeWorkspacesLoading(false);
+      }
     }
   }, []);
 
   // Load edge workspaces on mount
   useEffect(() => {
+    const generation = edgeRefreshGeneration;
     void refreshEdgeWorkspaces();
+    return () => {
+      generation.current++;
+    };
   }, [refreshEdgeWorkspaces]);
 
   return {

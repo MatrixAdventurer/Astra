@@ -66,24 +66,35 @@ export function HomeScreen() {
     null,
   );
 
+  const edgeRefreshGeneration = useRef(0);
+
   const refreshEdgeWorkspaces = useCallback(async () => {
+    const generation = ++edgeRefreshGeneration.current;
     setEdgeWorkspacesLoading(true);
     setEdgeWorkspacesError(null);
     try {
       const status = await getEdgeStatus();
+      if (generation !== edgeRefreshGeneration.current) return;
       setEdgeWorkspaces(status.edges);
     } catch (error) {
+      if (generation !== edgeRefreshGeneration.current) return;
       setEdgeWorkspaces([]);
       setEdgeWorkspacesError(
         error instanceof Error ? error.message : 'Failed to load environments.',
       );
     } finally {
-      setEdgeWorkspacesLoading(false);
+      if (generation === edgeRefreshGeneration.current) {
+        setEdgeWorkspacesLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    const generation = edgeRefreshGeneration;
     void refreshEdgeWorkspaces();
+    return () => {
+      generation.current++;
+    };
   }, [refreshEdgeWorkspaces]);
 
   return (
